@@ -1,13 +1,20 @@
 package com.slate.launcher
 
+import android.app.role.RoleManager
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +29,13 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -47,12 +57,26 @@ import dagger.hilt.android.AndroidEntryPoint
 @AndroidEntryPoint
 class HomeActivity : ComponentActivity() {
 
+    private var isDefaultHome by mutableStateOf(true)
+
+    private val roleLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        isDefaultHome = checkIsDefaultHome()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isDefaultHome = checkIsDefaultHome()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        isDefaultHome = checkIsDefaultHome()
 
         // A home launcher must never finish/exit on system back press from the root screen.
         onBackPressedDispatcher.addCallback(
@@ -73,6 +97,8 @@ class HomeActivity : ComponentActivity() {
                 PhaseTwoDesignShell(
                     apps = apps,
                     settings = settings,
+                    isDefaultHome = isDefaultHome,
+                    onRequestDefaultHome = ::requestDefaultHome,
                     onAppClick = { viewModel.launchApp(it) },
                     onCycleTheme = viewModel::cycleThemeMode,
                     onCycleShape = viewModel::cycleIconShape,
@@ -81,12 +107,39 @@ class HomeActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun checkIsDefaultHome(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = getSystemService(RoleManager::class.java)
+            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                return roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+            }
+        }
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        return resolved?.activityInfo?.packageName == packageName
+    }
+
+    private fun requestDefaultHome() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = getSystemService(RoleManager::class.java)
+            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
+                roleLauncher.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME))
+                return
+            }
+        }
+        runCatching {
+            startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+        }
+    }
 }
 
 @Composable
 private fun PhaseTwoDesignShell(
     apps: List<AppItem>,
     settings: LauncherSettings,
+    isDefaultHome: Boolean,
+    onRequestDefaultHome: () -> Unit,
     onAppClick: (AppItem) -> Unit,
     onCycleTheme: () -> Unit,
     onCycleShape: () -> Unit,
@@ -118,9 +171,28 @@ private fun PhaseTwoDesignShell(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        if (!isDefaultHome) {
+                            SlateGlassPill(
+                                containerColor = tokens.primary,
+                                modifier = Modifier.clickable {
+                                    haptics.snap()
+                                    onRequestDefaultHome()
+                                },
+                            ) {
+                                Text(
+                                    text = "Set Default Home",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tokens.onPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                )
+                            }
+                        }
                         SlateGlassPill(
                             modifier = Modifier.clickable {
                                 haptics.snap()
