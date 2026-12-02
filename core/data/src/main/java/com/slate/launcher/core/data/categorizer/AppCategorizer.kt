@@ -19,6 +19,19 @@ class AppCategorizer @Inject constructor() {
         label: String,
         appInfo: ApplicationInfo,
     ): AppCategory {
+        val category = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            appInfo.category
+        } else {
+            ApplicationInfo.CATEGORY_UNDEFINED
+        }
+        return classify(packageName, label, category)
+    }
+
+    internal fun classify(
+        packageName: String,
+        label: String,
+        appCategory: Int,
+    ): AppCategory {
         val pkg = packageName.lowercase()
         val name = label.lowercase()
 
@@ -26,18 +39,16 @@ class AppCategorizer @Inject constructor() {
         heuristicCategory(pkg, name)?.let { return it }
 
         // 2. Android API 26+ ApplicationInfo.category metadata
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            when (appInfo.category) {
-                ApplicationInfo.CATEGORY_GAME -> return AppCategory.GAMES
-                ApplicationInfo.CATEGORY_AUDIO,
-                ApplicationInfo.CATEGORY_VIDEO -> return AppCategory.MEDIA
-                ApplicationInfo.CATEGORY_IMAGE -> return AppCategory.PHOTOGRAPHY
-                ApplicationInfo.CATEGORY_SOCIAL -> return AppCategory.COMMUNICATION
-                ApplicationInfo.CATEGORY_NEWS -> return AppCategory.INTERNET
-                ApplicationInfo.CATEGORY_MAPS -> return AppCategory.UTILITIES
-                ApplicationInfo.CATEGORY_PRODUCTIVITY -> return AppCategory.PRODUCTIVITY
-                ApplicationInfo.CATEGORY_ACCESSIBILITY -> return AppCategory.SETTINGS
-            }
+        when (appCategory) {
+            ApplicationInfo.CATEGORY_GAME -> return AppCategory.GAMES
+            ApplicationInfo.CATEGORY_AUDIO,
+            ApplicationInfo.CATEGORY_VIDEO -> return AppCategory.MEDIA
+            ApplicationInfo.CATEGORY_IMAGE -> return AppCategory.PHOTOGRAPHY
+            ApplicationInfo.CATEGORY_SOCIAL -> return AppCategory.COMMUNICATION
+            ApplicationInfo.CATEGORY_NEWS -> return AppCategory.INTERNET
+            ApplicationInfo.CATEGORY_MAPS -> return AppCategory.UTILITIES
+            ApplicationInfo.CATEGORY_PRODUCTIVITY -> return AppCategory.PRODUCTIVITY
+            ApplicationInfo.CATEGORY_ACCESSIBILITY -> return AppCategory.SETTINGS
         }
 
         // 3. Fallback
@@ -52,7 +63,8 @@ class AppCategorizer @Inject constructor() {
             pkg.contains("dialer") || pkg.contains("messaging") || pkg.contains("mms") ||
                 pkg.contains("contacts") || pkg.contains("whatsapp") || pkg.contains("telegram") ||
                 pkg.contains("signal") || pkg.contains("discord") || pkg.contains("slack") ||
-                pkg.contains("gmail") || pkg.contains("mail") || pkg.contains("messages") ->
+                pkg.contains("gmail") || pkg == "com.google.android.gm" || pkg.contains("mail") ||
+                pkg.contains("messages") || name.contains("gmail") ->
                 AppCategory.COMMUNICATION
 
             pkg.contains("chrome") || pkg.contains("browser") || pkg.contains("firefox") ||

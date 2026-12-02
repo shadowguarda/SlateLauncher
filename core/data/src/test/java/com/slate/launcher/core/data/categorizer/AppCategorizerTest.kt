@@ -33,12 +33,9 @@ class AppCategorizerTest {
 
     @Test
     fun `uses ApplicationInfo category when package heuristic does not match`() {
-        val info = ApplicationInfo().apply {
-            category = ApplicationInfo.CATEGORY_GAME
-        }
         assertEquals(
             AppCategory.GAMES,
-            categorizer.classify("com.example.puzzle", "Monument", info),
+            categorizer.classify("com.example.puzzle", "Monument", ApplicationInfo.CATEGORY_GAME),
         )
     }
 }
