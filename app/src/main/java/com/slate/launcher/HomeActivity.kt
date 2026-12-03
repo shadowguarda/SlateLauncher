@@ -1,68 +1,128 @@
 package com.slate.launcher
 
 import android.app.role.RoleManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.slate.launcher.core.data.prefs.LauncherSettings
-import com.slate.launcher.core.model.AppItem
-import com.slate.launcher.core.ui.components.SlateGlassCard
-import com.slate.launcher.core.ui.components.SlateGlassPill
-import com.slate.launcher.core.ui.components.rememberSlateHaptics
-import com.slate.launcher.core.ui.icons.SlateAppIcon
-import com.slate.launcher.core.ui.theme.LocalAmbientTokens
+import com.slate.launcher.core.model.GestureAction
 import com.slate.launcher.core.ui.theme.SlateTheme
+import com.slate.launcher.core.ui.theme.SlateWallpaperLayer
+import com.slate.launcher.feature.drawer.SmartAppDrawer
+import com.slate.launcher.feature.home.HomeCanvas
+import com.slate.launcher.feature.search.OmniSearchSheet
+import com.slate.launcher.feature.settings.SettingsStudioScreen
+import com.slate.launcher.feature.widgets.WidgetSheet
+import com.slate.launcher.services.SlateAccessibilityService
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
+
+private enum class SlateOverlay {
+    NONE,
+    DRAWER,
+    SEARCH,
+    WIDGETS,
+    SETTINGS,
+}
 
 @AndroidEntryPoint
-class HomeActivity : ComponentActivity() {
+class HomeActivity : FragmentActivity() {
 
     private var isDefaultHome by mutableStateOf(true)
+    private var activeOverlay by mutableStateOf(SlateOverlay.NONE)
+    private var hiddenUnlocked by mutableStateOf(false)
+    private var pendingWidgetId: Int? = null
+    private lateinit var rootViewModelRef: SlateRootViewModel
 
     private val roleLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) {
         isDefaultHome = checkIsDefaultHome()
+    }
+
+    private val wallpaperPickerLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null && ::rootViewModelRef.isInitialized) {
+            rootViewModelRef.setInAppWallpaperFromUri(uri)
+        }
+    }
+
+    private val widgetBindLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (::rootViewModelRef.isInitialized) {
+            if (result.resultCode == RESULT_OK) {
+                rootViewModelRef.widgetController.refreshBoundWidgets()
+            } else {
+                pendingWidgetId?.let { rootViewModelRef.widgetController.deleteWidgetId(it) }
+            }
+            pendingWidgetId = null
+        }
+    }
+
+    private val exportBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null && ::rootViewModelRef.isInitialized) {
+            lifecycleScopeLaunch {
+                val json = rootViewModelRef.exportBackupJson()
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                }
+            }
+        }
+    }
+
+    private val importBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null && ::rootViewModelRef.isInitialized) {
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            if (!raw.isNullOrBlank()) {
+                rootViewModelRef.importBackupJson(raw)
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::rootViewModelRef.isInitialized) {
+            rootViewModelRef.widgetController.startListening()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (::rootViewModelRef.isInitialized) {
+            rootViewModelRef.widgetController.stopListening()
+        }
     }
 
     override fun onResume() {
@@ -78,34 +138,196 @@ class HomeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         isDefaultHome = checkIsDefaultHome()
 
-        // A home launcher must never finish/exit on system back press from the root screen.
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    // Handled by root launcher shell (returns to default home page in Phase 3).
+                    if (activeOverlay != SlateOverlay.NONE) {
+                        activeOverlay = SlateOverlay.NONE
+                    }
                 }
             },
         )
 
         setContent {
             val viewModel: SlateRootViewModel = hiltViewModel()
+            rootViewModelRef = viewModel
+            val scope = rememberCoroutineScope()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
-            val apps by viewModel.visibleApps.collectAsStateWithLifecycle()
+            val visibleApps by viewModel.visibleApps.collectAsStateWithLifecycle()
+            val hiddenApps by viewModel.hiddenApps.collectAsStateWithLifecycle()
+            val readout by viewModel.systemReadout.collectAsStateWithLifecycle()
+            val badges by viewModel.badges.collectAsStateWithLifecycle()
+            val boundWidgetIds by viewModel.boundWidgetIds.collectAsStateWithLifecycle()
 
-            SlateTheme(themeMode = settings.themeMode) {
-                PhaseTwoDesignShell(
-                    apps = apps,
-                    settings = settings,
-                    isDefaultHome = isDefaultHome,
-                    onRequestDefaultHome = ::requestDefaultHome,
-                    onAppClick = { viewModel.launchApp(it) },
-                    onCycleTheme = viewModel::cycleThemeMode,
-                    onCycleShape = viewModel::cycleIconShape,
-                    onToggleThemedIcons = viewModel::toggleThemedIcons,
-                )
+            SlateTheme(
+                themeMode = settings.themeMode,
+                themePreset = settings.themePreset,
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // In-app wallpaper layer (leaves device wallpaper untouched in DEVICE mode)
+                    SlateWallpaperLayer(config = settings.wallpaperConfig)
+
+                    HomeCanvas(
+                        apps = visibleApps,
+                        settings = settings,
+                        readout = readout,
+                        badges = badges,
+                        isDefaultHome = isDefaultHome,
+                        onRequestDefaultHome = ::requestDefaultHome,
+                        onLaunchApp = { viewModel.launchApp(it) },
+                        onTriggerGesture = { action -> handleGestureAction(action) },
+                        onOpenDrawer = { activeOverlay = SlateOverlay.DRAWER },
+                        onOpenSearch = { activeOverlay = SlateOverlay.SEARCH },
+                        onOpenWidgets = { activeOverlay = SlateOverlay.WIDGETS },
+                        onOpenSettings = { activeOverlay = SlateOverlay.SETTINGS },
+                    )
+
+                    AnimatedVisibility(
+                        visible = activeOverlay == SlateOverlay.DRAWER,
+                        enter = slideInVertically { it / 3 } + fadeIn(),
+                        exit = slideOutVertically { it / 3 } + fadeOut(),
+                    ) {
+                        SmartAppDrawer(
+                            apps = visibleApps,
+                            settings = settings,
+                            badges = badges,
+                            onLaunchApp = { viewModel.launchApp(it) },
+                            onPinToFavorites = viewModel::pinToFavorites,
+                            onPinToDock = viewModel::pinToDock,
+                            onHideApp = { viewModel.setAppHidden(it, true) },
+                            onOpenSearch = { activeOverlay = SlateOverlay.SEARCH },
+                            onDismiss = { activeOverlay = SlateOverlay.NONE },
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = activeOverlay == SlateOverlay.SEARCH,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                    ) {
+                        OmniSearchSheet(
+                            apps = visibleApps,
+                            settings = settings,
+                            onLaunchApp = { viewModel.launchApp(it) },
+                            onLoadShortcuts = { app -> viewModel.loadShortcuts(app) },
+                            onLaunchShortcut = viewModel::launchShortcut,
+                            onDismiss = { activeOverlay = SlateOverlay.NONE },
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = activeOverlay == SlateOverlay.WIDGETS,
+                        enter = slideInVertically { it / 3 } + fadeIn(),
+                        exit = slideOutVertically { it / 3 } + fadeOut(),
+                    ) {
+                        WidgetSheet(
+                            widgetController = viewModel.widgetController,
+                            boundWidgetIds = boundWidgetIds,
+                            onRequestAddWidget = { info -> requestBindWidget(viewModel, info) },
+                            onRemoveWidget = { id -> viewModel.widgetController.deleteWidgetId(id) },
+                            onDismiss = { activeOverlay = SlateOverlay.NONE },
+                        )
+                    }
+
+                    AnimatedVisibility(
+                        visible = activeOverlay == SlateOverlay.SETTINGS,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                    ) {
+                        SettingsStudioScreen(
+                            settings = settings,
+                            hiddenApps = if (hiddenUnlocked) hiddenApps else emptyList(),
+                            onSelectThemePreset = viewModel::selectThemePreset,
+                            onUpdateWallpaper = viewModel::updateWallpaperConfig,
+                            onPickInAppWallpaperImage = { wallpaperPickerLauncher.launch("image/*") },
+                            onSelectLayoutMode = viewModel::setLayoutMode,
+                            onSelectIconShape = viewModel::setIconShape,
+                            onSelectRailPosition = viewModel::setRailPosition,
+                            onToggleDock = viewModel::setShowDock,
+                            onToggleSysReadout = viewModel::setShowSysReadout,
+                            onToggleThemedIcons = viewModel::setThemedIcons,
+                            onToggleAutoLaunchSingle = viewModel::setAutoLaunchSingleSearchMatch,
+                            onSelectIconPack = viewModel::setActiveIconPack,
+                            onCycleGesture = viewModel::setGesture,
+                            onOpenHiddenSpace = ::authenticateHiddenSpace,
+                            onUnhideApp = { viewModel.setAppHidden(it, false) },
+                            onExportBackup = { exportBackupLauncher.launch("slate_backup.slate.json") },
+                            onImportBackup = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+                            onDismiss = {
+                                hiddenUnlocked = false
+                                activeOverlay = SlateOverlay.NONE
+                            },
+                        )
+                    }
+                }
             }
         }
+    }
+
+    private fun handleGestureAction(action: GestureAction) {
+        when (action) {
+            GestureAction.NONE -> Unit
+            GestureAction.OPEN_DRAWER -> activeOverlay = SlateOverlay.DRAWER
+            GestureAction.OPEN_SEARCH -> activeOverlay = SlateOverlay.SEARCH
+            GestureAction.OPEN_WIDGET_SHEET -> activeOverlay = SlateOverlay.WIDGETS
+            GestureAction.OPEN_SETTINGS -> activeOverlay = SlateOverlay.SETTINGS
+            GestureAction.OPEN_HIDDEN_SPACE -> {
+                activeOverlay = SlateOverlay.SETTINGS
+                authenticateHiddenSpace()
+            }
+            GestureAction.LOCK_SCREEN -> {
+                if (!SlateAccessibilityService.requestLockScreen()) {
+                    activeOverlay = SlateOverlay.SETTINGS
+                }
+            }
+            GestureAction.EXPAND_NOTIFICATIONS -> {
+                runCatching {
+                    val sb = getSystemService("statusbar")
+                    val clazz = Class.forName("android.app.StatusBarManager")
+                    clazz.getMethod("expandNotificationsPanel").invoke(sb)
+                }
+            }
+        }
+    }
+
+    private fun requestBindWidget(viewModel: SlateRootViewModel, info: AppWidgetProviderInfo) {
+        val id = viewModel.widgetController.allocateWidgetId()
+        if (!viewModel.widgetController.tryBindWidget(id, info)) {
+            pendingWidgetId = id
+            widgetBindLauncher.launch(viewModel.widgetController.createBindIntent(id, info))
+        }
+    }
+
+    private fun authenticateHiddenSpace() {
+        val manager = BiometricManager.from(this)
+        val canAuth = manager.canAuthenticate(
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+        )
+        if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
+            hiddenUnlocked = true
+            return
+        }
+        val executor = ContextCompat.getMainExecutor(this)
+        val prompt = BiometricPrompt(
+            this,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    hiddenUnlocked = true
+                }
+            },
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock Hidden Space")
+            .setSubtitle("Verify to view hidden apps")
+            .setAllowedAuthenticators(
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+            )
+            .build()
+        prompt.authenticate(info)
     }
 
     private fun checkIsDefaultHome(): Boolean {
@@ -128,152 +350,11 @@ class HomeActivity : ComponentActivity() {
                 return
             }
         }
-        runCatching {
-            startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
-        }
+        runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
     }
-}
 
-@Composable
-private fun PhaseTwoDesignShell(
-    apps: List<AppItem>,
-    settings: LauncherSettings,
-    isDefaultHome: Boolean,
-    onRequestDefaultHome: () -> Unit,
-    onAppClick: (AppItem) -> Unit,
-    onCycleTheme: () -> Unit,
-    onCycleShape: () -> Unit,
-    onToggleThemedIcons: () -> Unit,
-) {
-    val tokens = LocalAmbientTokens.current
-    val haptics = rememberSlateHaptics(settings.hapticFeedbackEnabled)
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .systemBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            SlateGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Slate Launcher",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = tokens.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "${apps.size} apps • Ambient Theme Engine",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = tokens.onSurfaceMuted,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (!isDefaultHome) {
-                            SlateGlassPill(
-                                containerColor = tokens.primary,
-                                modifier = Modifier.clickable {
-                                    haptics.snap()
-                                    onRequestDefaultHome()
-                                },
-                            ) {
-                                Text(
-                                    text = "Set Default Home",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = tokens.onPrimary,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                )
-                            }
-                        }
-                        SlateGlassPill(
-                            modifier = Modifier.clickable {
-                                haptics.snap()
-                                onCycleTheme()
-                            },
-                        ) {
-                            Text(
-                                text = settings.themeMode.name.lowercase().replace('_', ' '),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = tokens.primary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            )
-                        }
-                        SlateGlassPill(
-                            modifier = Modifier.clickable {
-                                haptics.snap()
-                                onCycleShape()
-                            },
-                        ) {
-                            Text(
-                                text = settings.iconShape.name.lowercase().replace('_', ' '),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = tokens.onSurface,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            )
-                        }
-                        SlateGlassPill(
-                            modifier = Modifier.clickable {
-                                haptics.snap()
-                                onToggleThemedIcons()
-                            },
-                        ) {
-                            Text(
-                                text = if (settings.themedIconsEnabled) "mono: on" else "mono: off",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (settings.themedIconsEnabled) tokens.primary else tokens.onSurfaceMuted,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(settings.gridColumns),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(
-                    items = apps,
-                    key = { it.componentKey },
-                ) { app ->
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        SlateAppIcon(
-                            app = app,
-                            size = 54.dp,
-                            iconShape = settings.iconShape,
-                            iconPackPackage = settings.activeIconPackPackage,
-                            themedMonochrome = settings.themedIconsEnabled,
-                            hapticsEnabled = settings.hapticFeedbackEnabled,
-                            onClick = { onAppClick(app) },
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = app.displayLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = tokens.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            }
-        }
+    private fun lifecycleScopeLaunch(block: suspend () -> Unit) {
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
+        scope.launch { block() }
     }
 }
