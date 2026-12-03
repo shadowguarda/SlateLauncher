@@ -235,9 +235,13 @@ fun HomeCanvas(
                             contentPadding = PaddingValues(bottom = 12.dp),
                         ) {
                             items(favoriteApps, key = { it.componentKey }) { app ->
-                                HomeAppTile(app, settings, badges[app.packageName]?.count ?: 0) {
-                                    onLaunchApp(app)
-                                }
+                                HomeAppTile(
+                                    app = app,
+                                    settings = settings,
+                                    badgeCount = badges[app.packageName]?.count ?: 0,
+                                    onClick = { onLaunchApp(app) },
+                                    onLongClick = { onOpenWidgets() },
+                                )
                             }
                         }
                     }
@@ -582,6 +586,7 @@ private fun HomeAppTile(
     settings: LauncherSettings,
     badgeCount: Int,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val tokens = LocalAmbientTokens.current
     Column(
@@ -597,6 +602,7 @@ private fun HomeAppTile(
             badgeCount = if (settings.showNotificationBadges) badgeCount else 0,
             hapticsEnabled = settings.hapticFeedbackEnabled,
             onClick = onClick,
+            onLongClick = onLongClick,
         )
         Spacer(modifier = Modifier.height(5.dp))
         Text(

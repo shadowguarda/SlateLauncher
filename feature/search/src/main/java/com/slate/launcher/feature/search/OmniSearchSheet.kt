@@ -1,7 +1,13 @@
 package com.slate.launcher.feature.search
 
+import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.ContactsContract
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,10 +25,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shop
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +79,18 @@ fun OmniSearchSheet(
 
     var query by remember { mutableStateOf("") }
     var shortcuts by remember { mutableStateOf<List<AppShortcutItem>>(emptyList()) }
+    var contacts by remember { mutableStateOf<List<ContactSearchMatch>>(emptyList()) }
+    var hasContactsPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val contactsPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasContactsPermission = granted
+    }
 
     val filteredApps by remember(apps, query) {
         derivedStateOf {
@@ -95,6 +118,11 @@ fun OmniSearchSheet(
         val top = filteredApps.firstOrNull()
         shortcuts = if (top != null && query.isNotBlank()) {
             onLoadShortcuts(top).take(4)
+        } else {
+            emptyList()
+        }
+        contacts = if (hasContactsPermission && query.trim().length >= 2) {
+            queryContacts(context, query.trim())
         } else {
             emptyList()
         }
@@ -263,6 +291,54 @@ fun OmniSearchSheet(
                 }
             }
 
+            if (contacts.isNotEmpty()) {
+                items(contacts, key = { "contact:${it.name}:${it.phone}" }) { contact ->
+                    SlateGlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${contact.phone}"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { context.startActivity(dial) }
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Rounded.Person, null, tint = tokens.primary)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(contact.name, style = MaterialTheme.typography.titleMedium, color = tokens.onSurface)
+                                Text(contact.phone, style = MaterialTheme.typography.labelSmall, color = tokens.onSurfaceMuted)
+                            }
+                            Icon(Icons.Rounded.Call, null, tint = tokens.primary)
+                        }
+                    }
+                }
+            } else if (!hasContactsPermission && query.trim().length >= 2) {
+                item(key = "contacts_perm_hint") {
+                    SlateGlassPill(
+                        modifier = Modifier.clickable {
+                            contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Rounded.Person, null, tint = tokens.primary)
+                            Text(
+                                text = "Enable Contacts Search",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tokens.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+
             if (query.isNotBlank()) {
                 item(key = "web_fallbacks") {
                     Row(
@@ -323,3 +399,39 @@ private fun initialsMatch(label: String, query: String): Boolean {
         .joinToString("")
     return initials.startsWith(query)
 }
+
+private data class ContactSearchMatch(
+    val name: String,
+    val phone: String,
+)
+
+private suspend fun queryContacts(context: Context, query: String): List<ContactSearchMatch> =
+    withContext(Dispatchers.IO) {
+        val results = mutableListOf<ContactSearchMatch>()
+        runCatching {
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER,
+            )
+            val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?"
+            val args = arrayOf("%$query%")
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                selection,
+                args,
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC",
+            )?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val phoneIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext() && results.size < 4) {
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) else null
+                    val phone = if (phoneIdx >= 0) cursor.getString(phoneIdx) else null
+                    if (!name.isNullOrBlank() && !phone.isNullOrBlank()) {
+                        results.add(ContactSearchMatch(name, phone))
+                    }
+                }
+            }
+        }
+        results
+    }

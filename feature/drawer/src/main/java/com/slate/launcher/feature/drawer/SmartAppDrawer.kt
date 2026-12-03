@@ -158,6 +158,36 @@ fun SmartAppDrawer(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        val frequentApps = remember(apps) {
+            apps.filter { it.launchCount > 0 }
+                .sortedByDescending { it.launchCount }
+                .take(5)
+        }
+        if (selectedCategory == "All" && frequentApps.isNotEmpty()) {
+            SlateGlassCard(modifier = Modifier.fillMaxWidth()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(frequentApps, key = { "freq:${it.componentKey}" }) { app ->
+                        SlateAppIcon(
+                            app = app,
+                            size = 42.dp,
+                            iconShape = settings.iconShape,
+                            iconPackPackage = settings.activeIconPackPackage,
+                            themedMonochrome = settings.themedIconsEnabled,
+                            hapticsEnabled = settings.hapticFeedbackEnabled,
+                            onClick = {
+                                onLaunchApp(app)
+                                onDismiss()
+                            },
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
         val railContent: @Composable () -> Unit = {
             CategoryRail(
                 categories = categories,

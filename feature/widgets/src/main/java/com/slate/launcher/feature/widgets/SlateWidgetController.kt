@@ -50,6 +50,10 @@ class SlateWidgetController @Inject constructor(
         }.getOrDefault(emptyList())
     }
 
+    fun findProvidersForPackage(packageName: String): List<AppWidgetProviderInfo> {
+        return getInstalledProviders().filter { it.provider.packageName == packageName }
+    }
+
     fun allocateWidgetId(): Int = appWidgetHost.allocateAppWidgetId()
 
     fun deleteWidgetId(appWidgetId: Int) {
