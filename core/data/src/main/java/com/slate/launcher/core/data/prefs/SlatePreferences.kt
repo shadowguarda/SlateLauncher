@@ -174,10 +174,11 @@ class SlatePreferences @Inject constructor(
         context.slateDataStore.edit {
             it[Keys.WALLPAPER_MODE] = config.mode.name
             it[Keys.WALLPAPER_PRESET] = config.preset.name
-            if (config.customImagePath.isNullOrBlank()) {
+            val imagePath = config.customImagePath
+            if (imagePath.isNullOrBlank()) {
                 it.remove(Keys.WALLPAPER_IMAGE_PATH)
             } else {
-                it[Keys.WALLPAPER_IMAGE_PATH] = config.customImagePath
+                it[Keys.WALLPAPER_IMAGE_PATH] = imagePath
             }
             it[Keys.WALLPAPER_BLUR] = config.blurDp.coerceIn(0f, 25f)
             it[Keys.WALLPAPER_DIM] = config.dimAlpha.coerceIn(0f, 0.75f)
