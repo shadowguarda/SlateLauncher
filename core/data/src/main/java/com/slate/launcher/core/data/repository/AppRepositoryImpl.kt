@@ -82,7 +82,9 @@ class AppRepositoryImpl @Inject constructor(
     }
 
     init {
-        launcherApps.registerCallback(launcherCallback, Handler(Looper.getMainLooper()))
+        runCatching {
+            launcherApps.registerCallback(launcherCallback, Handler(Looper.getMainLooper()))
+        }
         scope.launch { refreshApps() }
     }
 

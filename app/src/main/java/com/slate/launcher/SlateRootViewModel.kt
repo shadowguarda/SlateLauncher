@@ -53,7 +53,7 @@ class SlateRootViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, LauncherSettings())
 
     val systemReadout: StateFlow<SystemReadoutSnapshot> = systemReadoutRepository.observeReadout()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), systemReadoutRepository.captureSnapshot())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SystemReadoutSnapshot())
 
     val badges: StateFlow<Map<String, NotificationBadge>> = SlateNotificationListener.badges
 

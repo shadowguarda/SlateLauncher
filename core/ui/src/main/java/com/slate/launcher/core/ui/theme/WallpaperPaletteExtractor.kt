@@ -37,26 +37,28 @@ object WallpaperPaletteExtractor {
 
     suspend fun extract(context: Context, isDarkSystem: Boolean): AmbientPaletteTokens =
         withContext(Dispatchers.IO) {
-            val wm = WallpaperManager.getInstance(context)
+            runCatching {
+                val wm = WallpaperManager.getInstance(context)
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                val colors = runCatching {
-                    wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
-                }.getOrNull()
-                if (colors != null) {
-                    return@withContext tokensFromWallpaperColors(colors, isDarkSystem)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    val colors = runCatching {
+                        wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+                    }.getOrNull()
+                    if (colors != null) {
+                        return@runCatching tokensFromWallpaperColors(colors, isDarkSystem)
+                    }
                 }
-            }
 
-            val drawable = runCatching { wm.drawable }.getOrNull()
-            if (drawable != null) {
-                val bitmap = drawableToScaledBitmap(drawable, maxSize = 96)
-                val palette = Palette.from(bitmap).generate()
-                bitmap.recycle()
-                return@withContext tokensFromPalette(palette, isDarkSystem)
-            }
+                val drawable = runCatching { wm.drawable }.getOrNull()
+                if (drawable != null) {
+                    val bitmap = drawableToScaledBitmap(drawable, maxSize = 96)
+                    val palette = Palette.from(bitmap).generate()
+                    bitmap.recycle()
+                    return@runCatching tokensFromPalette(palette, isDarkSystem)
+                }
 
-            defaultTokens(isDarkSystem)
+                defaultTokens(isDarkSystem)
+            }.getOrDefault(defaultTokens(isDarkSystem))
         }
 
     private fun tokensFromWallpaperColors(

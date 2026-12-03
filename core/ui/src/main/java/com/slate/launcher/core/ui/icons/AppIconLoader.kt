@@ -47,17 +47,19 @@ object AppIconLoader {
         return withContext(Dispatchers.IO) {
             cache.get(cacheKey)?.let { return@withContext it }
 
-            val drawable = resolveDrawable(
-                context = context,
-                app = app,
-                iconPackPackage = iconPackPackage,
-                themedMonochrome = themedMonochrome,
-                themedTintArgb = themedTintArgb,
-            ) ?: return@withContext null
+            runCatching {
+                val drawable = resolveDrawable(
+                    context = context,
+                    app = app,
+                    iconPackPackage = iconPackPackage,
+                    themedMonochrome = themedMonochrome,
+                    themedTintArgb = themedTintArgb,
+                ) ?: return@runCatching null
 
-            val bitmap = drawableToBitmap(drawable, sizePx).asImageBitmap()
-            cache.put(cacheKey, bitmap)
-            bitmap
+                val bitmap = drawableToBitmap(drawable, sizePx).asImageBitmap()
+                cache.put(cacheKey, bitmap)
+                bitmap
+            }.getOrNull()
         }
     }
 

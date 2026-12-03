@@ -33,7 +33,7 @@ class SystemReadoutRepository @Inject constructor(
         }
     }.flowOn(Dispatchers.IO)
 
-    fun captureSnapshot(): SystemReadoutSnapshot {
+    fun captureSnapshot(): SystemReadoutSnapshot = runCatching {
         val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
@@ -55,9 +55,9 @@ class SystemReadoutRepository @Inject constructor(
         val availBytes = statFs.availableBytes
         val gbDivisor = 1024f * 1024f * 1024f
 
-        val netLabel = resolveNetworkLabel()
+        val netLabel = runCatching { resolveNetworkLabel() }.getOrDefault("Unknown")
 
-        return SystemReadoutSnapshot(
+        SystemReadoutSnapshot(
             batteryPercent = batteryPct,
             isCharging = isCharging,
             batteryTempC = tempTenths / 10f,
@@ -68,7 +68,7 @@ class SystemReadoutRepository @Inject constructor(
             cpuCores = Runtime.getRuntime().availableProcessors(),
             networkLabel = netLabel,
         )
-    }
+    }.getOrDefault(SystemReadoutSnapshot())
 
     private fun resolveNetworkLabel(): String {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
