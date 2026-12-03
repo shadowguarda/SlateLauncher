@@ -75,6 +75,8 @@ fun SettingsStudioScreen(
     onSelectRailPosition: (CategoryRailPosition) -> Unit,
     onToggleDock: (Boolean) -> Unit,
     onToggleSysReadout: (Boolean) -> Unit,
+    onToggleQuickBall: (Boolean) -> Unit,
+    onToggleCrtScanlines: (Boolean) -> Unit,
     onToggleThemedIcons: (Boolean) -> Unit,
     onToggleAutoLaunchSingle: (Boolean) -> Unit,
     onSelectIconPack: (String?) -> Unit,
@@ -328,6 +330,8 @@ fun SettingsStudioScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     ToggleRow("Show Bottom Dock", settings.showDock, onToggleDock)
                     ToggleRow("SysReadout Telemetry Strip", settings.showSysReadout, onToggleSysReadout)
+                    ToggleRow("Floating Reachability Ball", settings.showQuickBall, onToggleQuickBall)
+                    ToggleRow("CRT Phosphor Scanlines", settings.crtScanlinesEnabled, onToggleCrtScanlines)
                     ToggleRow("Monochrome Themed Icons", settings.themedIconsEnabled, onToggleThemedIcons)
                     ToggleRow("Auto-Open Single Search Match", settings.autoLaunchSingleSearchMatch, onToggleAutoLaunchSingle)
                 }
@@ -389,21 +393,35 @@ fun SettingsStudioScreen(
             // 6. System Integrations & Backup
             item(key = "integrations_backup") {
                 SectionCard("Integrations & Backup") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OptionChip("Notification Badges", false) {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            OptionChip("Notification Badges", false) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
                             }
                         }
-                        OptionChip("Accessibility Lock", false) {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
+                        item {
+                            OptionChip("Accessibility Lock", false) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            OptionChip("Usage Access", false) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
                             }
                         }
                     }

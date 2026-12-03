@@ -32,6 +32,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.slate.launcher.core.model.GestureAction
+import com.slate.launcher.core.ui.components.CrtScanlinesOverlay
 import com.slate.launcher.core.ui.theme.SlateTheme
 import com.slate.launcher.core.ui.theme.SlateWallpaperLayer
 import com.slate.launcher.feature.drawer.SmartAppDrawer
@@ -195,6 +196,7 @@ class HomeActivity : FragmentActivity() {
                             onLaunchApp = { viewModel.launchApp(it) },
                             onPinToFavorites = viewModel::pinToFavorites,
                             onPinToDock = viewModel::pinToDock,
+                            onAddToCoverFolder = viewModel::addToCoverFolder,
                             onHideApp = { viewModel.setAppHidden(it, true) },
                             onRenameApp = viewModel::renameApp,
                             onChangeCategory = viewModel::changeAppCategory,
@@ -248,6 +250,8 @@ class HomeActivity : FragmentActivity() {
                             onSelectRailPosition = viewModel::setRailPosition,
                             onToggleDock = viewModel::setShowDock,
                             onToggleSysReadout = viewModel::setShowSysReadout,
+                            onToggleQuickBall = viewModel::setShowQuickBall,
+                            onToggleCrtScanlines = viewModel::setCrtScanlinesEnabled,
                             onToggleThemedIcons = viewModel::setThemedIcons,
                             onToggleAutoLaunchSingle = viewModel::setAutoLaunchSingleSearchMatch,
                             onSelectIconPack = viewModel::setActiveIconPack,
@@ -262,6 +266,8 @@ class HomeActivity : FragmentActivity() {
                             },
                         )
                     }
+
+                    CrtScanlinesOverlay(enabled = settings.crtScanlinesEnabled)
                 }
             }
         }

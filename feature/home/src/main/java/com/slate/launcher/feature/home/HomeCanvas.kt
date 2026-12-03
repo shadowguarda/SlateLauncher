@@ -1,5 +1,6 @@
 package com.slate.launcher.feature.home
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -17,19 +18,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.slate.launcher.core.model.CoverFolder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -109,6 +117,8 @@ fun HomeCanvas(
 
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
+    var openFolder by remember { mutableStateOf<CoverFolder?>(null) }
+    var quickBallExpanded by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -176,6 +186,40 @@ fun HomeCanvas(
             if (settings.showSysReadout) {
                 Spacer(modifier = Modifier.height(10.dp))
                 SysReadoutStrip(readout = readout)
+            }
+
+            if (settings.coverFolders.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val appMap = remember(apps) { apps.associateBy { it.componentKey } }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(settings.coverFolders, key = { it.id }) { folder ->
+                        SlateGlassPill(
+                            modifier = Modifier.pointerInput(folder.id) {
+                                detectTapGestures(
+                                    onTap = {
+                                        haptics.tap()
+                                        val primary = appMap[folder.primaryAppKey]
+                                        if (primary != null) onLaunchApp(primary)
+                                        else openFolder = folder
+                                    },
+                                    onLongPress = {
+                                        haptics.longPress()
+                                        openFolder = folder
+                                    },
+                                )
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Rounded.FolderOpen, null, tint = tokens.primary, modifier = Modifier.size(16.dp))
+                                Text(folder.title, style = MaterialTheme.typography.labelMedium, color = tokens.onSurface)
+                            }
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -348,6 +392,98 @@ fun HomeCanvas(
                 }
             }
         }
+
+        // XGesture-inspired Floating Reachability Quick-Action Ball
+        if (settings.showQuickBall) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 2.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AnimatedVisibility(visible = quickBallExpanded) {
+                    SlateGlassCard {
+                        Column(
+                            modifier = Modifier.padding(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            IconButton(onClick = { quickBallExpanded = false; onOpenSearch() }) {
+                                Icon(Icons.Rounded.Search, "Search", tint = tokens.primary)
+                            }
+                            IconButton(onClick = { quickBallExpanded = false; onOpenDrawer() }) {
+                                Icon(Icons.Rounded.Apps, "Drawer", tint = tokens.onSurface)
+                            }
+                            IconButton(onClick = { quickBallExpanded = false; onOpenWidgets() }) {
+                                Icon(Icons.Rounded.Widgets, "Widgets", tint = tokens.onSurface)
+                            }
+                            IconButton(onClick = {
+                                quickBallExpanded = false
+                                onTriggerGesture(GestureAction.LOCK_SCREEN)
+                            }) {
+                                Icon(Icons.Rounded.Lock, "Lock", tint = tokens.onSurface)
+                            }
+                        }
+                    }
+                }
+                SlateGlassPill(
+                    containerColor = tokens.primary,
+                    modifier = Modifier.clickable {
+                        haptics.snap()
+                        quickBallExpanded = !quickBallExpanded
+                    },
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.TouchApp,
+                        contentDescription = "Quick Ball",
+                        tint = tokens.onPrimary,
+                        modifier = Modifier.padding(11.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    openFolder?.let { folder ->
+        val appMap = remember(apps) { apps.associateBy { it.componentKey } }
+        val folderApps = folder.appKeys.mapNotNull { appMap[it] }
+        AlertDialog(
+            onDismissRequest = { openFolder = null },
+            title = { Text(folder.title) },
+            text = {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(folderApps, key = { it.componentKey }) { app ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onLaunchApp(app)
+                                    openFolder = null
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            SlateAppIcon(
+                                app = app,
+                                size = 38.dp,
+                                iconShape = settings.iconShape,
+                                iconPackPackage = settings.activeIconPackPackage,
+                                themedMonochrome = settings.themedIconsEnabled,
+                                onClick = {
+                                    onLaunchApp(app)
+                                    openFolder = null
+                                },
+                            )
+                            Text(app.displayLabel, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { openFolder = null }) { Text("Close") }
+            },
+        )
     }
 }
 

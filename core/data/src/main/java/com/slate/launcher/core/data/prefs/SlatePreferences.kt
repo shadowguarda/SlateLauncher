@@ -37,6 +37,8 @@ data class LauncherSettings(
     val categoryRailPosition: CategoryRailPosition = CategoryRailPosition.LEFT,
     val showDock: Boolean = true,
     val showSysReadout: Boolean = true,
+    val showQuickBall: Boolean = false,
+    val crtScanlinesEnabled: Boolean = false,
     val autoLaunchSingleSearchMatch: Boolean = false,
     val gridColumns: Int = 5,
     val gridRows: Int = 6,
@@ -68,6 +70,8 @@ class SlatePreferences @Inject constructor(
         val CATEGORY_RAIL_POSITION = stringPreferencesKey("category_rail_position")
         val SHOW_DOCK = booleanPreferencesKey("show_dock")
         val SHOW_SYS_READOUT = booleanPreferencesKey("show_sys_readout")
+        val SHOW_QUICK_BALL = booleanPreferencesKey("show_quick_ball")
+        val CRT_SCANLINES = booleanPreferencesKey("crt_scanlines")
         val AUTO_LAUNCH_SINGLE = booleanPreferencesKey("auto_launch_single")
         val GRID_COLUMNS = intPreferencesKey("grid_columns")
         val GRID_ROWS = intPreferencesKey("grid_rows")
@@ -100,6 +104,8 @@ class SlatePreferences @Inject constructor(
             categoryRailPosition = enumOrDefault(prefs[Keys.CATEGORY_RAIL_POSITION], CategoryRailPosition.LEFT),
             showDock = prefs[Keys.SHOW_DOCK] ?: true,
             showSysReadout = prefs[Keys.SHOW_SYS_READOUT] ?: true,
+            showQuickBall = prefs[Keys.SHOW_QUICK_BALL] ?: false,
+            crtScanlinesEnabled = prefs[Keys.CRT_SCANLINES] ?: false,
             autoLaunchSingleSearchMatch = prefs[Keys.AUTO_LAUNCH_SINGLE] ?: false,
             gridColumns = prefs[Keys.GRID_COLUMNS] ?: 5,
             gridRows = prefs[Keys.GRID_ROWS] ?: 6,
@@ -152,6 +158,14 @@ class SlatePreferences @Inject constructor(
 
     suspend fun setShowSysReadout(show: Boolean) {
         context.slateDataStore.edit { it[Keys.SHOW_SYS_READOUT] = show }
+    }
+
+    suspend fun setShowQuickBall(show: Boolean) {
+        context.slateDataStore.edit { it[Keys.SHOW_QUICK_BALL] = show }
+    }
+
+    suspend fun setCrtScanlinesEnabled(enabled: Boolean) {
+        context.slateDataStore.edit { it[Keys.CRT_SCANLINES] = enabled }
     }
 
     suspend fun setAutoLaunchSingleSearchMatch(enabled: Boolean) {

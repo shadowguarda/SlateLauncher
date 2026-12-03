@@ -13,7 +13,9 @@ import com.slate.launcher.core.data.repository.WallpaperRepository
 import com.slate.launcher.core.model.AppItem
 import com.slate.launcher.core.model.AppShortcutItem
 import com.slate.launcher.core.model.CategoryRailPosition
+import com.slate.launcher.core.model.CoverFolder
 import com.slate.launcher.core.model.GestureAction
+import com.slate.launcher.core.model.GridPosition
 import com.slate.launcher.core.model.HomeLayoutMode
 import com.slate.launcher.core.model.IconShape
 import com.slate.launcher.core.model.NotificationBadge
@@ -108,6 +110,14 @@ class SlateRootViewModel @Inject constructor(
         viewModelScope.launch { preferences.setShowSysReadout(show) }
     }
 
+    fun setShowQuickBall(show: Boolean) {
+        viewModelScope.launch { preferences.setShowQuickBall(show) }
+    }
+
+    fun setCrtScanlinesEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setCrtScanlinesEnabled(enabled) }
+    }
+
     fun setThemedIcons(enabled: Boolean) {
         viewModelScope.launch { preferences.setThemedIconsEnabled(enabled) }
     }
@@ -143,6 +153,31 @@ class SlateRootViewModel @Inject constructor(
         viewModelScope.launch {
             val next = (settings.value.dockAppKeys + app.componentKey).distinct()
             preferences.setDockAppKeys(next)
+        }
+    }
+
+    fun addToCoverFolder(app: AppItem) {
+        viewModelScope.launch {
+            val existing = settings.value.coverFolders
+            val quick = existing.firstOrNull { it.id == "quick_folder" }
+            val updated = if (quick != null) {
+                existing.map { folder ->
+                    if (folder.id == "quick_folder") {
+                        folder.copy(appKeys = (folder.appKeys + app.componentKey).distinct())
+                    } else {
+                        folder
+                    }
+                }
+            } else {
+                existing + CoverFolder(
+                    id = "quick_folder",
+                    title = "Quick Folder",
+                    primaryAppKey = app.componentKey,
+                    appKeys = listOf(app.componentKey),
+                    position = GridPosition(column = 0f, row = 0f),
+                )
+            }
+            preferences.setCoverFolders(updated)
         }
     }
 

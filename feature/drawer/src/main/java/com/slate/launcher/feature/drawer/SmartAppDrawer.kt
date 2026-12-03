@@ -80,6 +80,7 @@ fun SmartAppDrawer(
     onLaunchApp: (AppItem) -> Unit,
     onPinToFavorites: (AppItem) -> Unit,
     onPinToDock: (AppItem) -> Unit,
+    onAddToCoverFolder: (AppItem) -> Unit,
     onHideApp: (AppItem) -> Unit,
     onRenameApp: (AppItem, String?) -> Unit,
     onChangeCategory: (AppItem, String?) -> Unit,
@@ -297,6 +298,10 @@ fun SmartAppDrawer(
                 }
                 DrawerMenuAction(Icons.Rounded.PushPin, "Pin to Dock") {
                     onPinToDock(app)
+                    selectedAppForMenu = null
+                }
+                DrawerMenuAction(Icons.Rounded.PushPin, "Add to Cover Folder") {
+                    onAddToCoverFolder(app)
                     selectedAppForMenu = null
                 }
                 DrawerMenuAction(Icons.Rounded.Edit, "Rename App") {
