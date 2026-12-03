@@ -196,6 +196,8 @@ class HomeActivity : FragmentActivity() {
                             onPinToFavorites = viewModel::pinToFavorites,
                             onPinToDock = viewModel::pinToDock,
                             onHideApp = { viewModel.setAppHidden(it, true) },
+                            onRenameApp = viewModel::renameApp,
+                            onChangeCategory = viewModel::changeAppCategory,
                             onOpenSearch = { activeOverlay = SlateOverlay.SEARCH },
                             onDismiss = { activeOverlay = SlateOverlay.NONE },
                         )

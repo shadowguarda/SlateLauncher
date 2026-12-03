@@ -27,18 +27,24 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.slate.launcher.core.model.AppCategory
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -75,6 +81,8 @@ fun SmartAppDrawer(
     onPinToFavorites: (AppItem) -> Unit,
     onPinToDock: (AppItem) -> Unit,
     onHideApp: (AppItem) -> Unit,
+    onRenameApp: (AppItem, String?) -> Unit,
+    onChangeCategory: (AppItem, String?) -> Unit,
     onOpenSearch: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -92,6 +100,8 @@ fun SmartAppDrawer(
 
     var selectedCategory by remember { mutableStateOf("All") }
     var selectedAppForMenu by remember { mutableStateOf<AppItem?>(null) }
+    var renamingApp by remember { mutableStateOf<AppItem?>(null) }
+    var categoryEditApp by remember { mutableStateOf<AppItem?>(null) }
 
     val displayedApps by remember(apps, selectedCategory) {
         derivedStateOf {
@@ -289,6 +299,14 @@ fun SmartAppDrawer(
                     onPinToDock(app)
                     selectedAppForMenu = null
                 }
+                DrawerMenuAction(Icons.Rounded.Edit, "Rename App") {
+                    renamingApp = app
+                    selectedAppForMenu = null
+                }
+                DrawerMenuAction(Icons.Rounded.Category, "Change Category") {
+                    categoryEditApp = app
+                    selectedAppForMenu = null
+                }
                 DrawerMenuAction(Icons.Rounded.VisibilityOff, "Hide in Hidden Space") {
                     onHideApp(app)
                     selectedAppForMenu = null
@@ -312,6 +330,68 @@ fun SmartAppDrawer(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+
+    renamingApp?.let { app ->
+        var text by remember(app.componentKey) { mutableStateOf(app.displayLabel) }
+        AlertDialog(
+            onDismissRequest = { renamingApp = null },
+            title = { Text("Rename ${app.label}") },
+            text = {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    label = { Text("Custom label (blank to reset)") },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRenameApp(app, text.trim().takeIf { it.isNotEmpty() && it != app.label })
+                    renamingApp = null
+                }) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingApp = null }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+
+    categoryEditApp?.let { app ->
+        AlertDialog(
+            onDismissRequest = { categoryEditApp = null },
+            title = { Text("Category for ${app.displayLabel}") },
+            text = {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    items(AppCategory.entries) { cat ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    onChangeCategory(app, cat.displayName)
+                                    categoryEditApp = null
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Text(cat.displayName, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onChangeCategory(app, null)
+                    categoryEditApp = null
+                }) {
+                    Text("Reset Auto")
+                }
+            },
+        )
     }
 }
 

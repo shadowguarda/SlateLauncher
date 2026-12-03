@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.slate.launcher.core.model.CategoryRailPosition
+import com.slate.launcher.core.model.CoverFolder
 import com.slate.launcher.core.model.GestureAction
 import com.slate.launcher.core.model.HomeLayoutMode
 import com.slate.launcher.core.model.IconShape
@@ -21,6 +22,8 @@ import com.slate.launcher.core.model.WallpaperMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -45,6 +48,7 @@ data class LauncherSettings(
     val wallpaperConfig: WallpaperConfig = WallpaperConfig(),
     val dockAppKeys: List<String> = emptyList(),
     val favoriteAppKeys: List<String> = emptyList(),
+    val coverFolders: List<CoverFolder> = emptyList(),
     val gestureSwipeUp: GestureAction = GestureAction.OPEN_DRAWER,
     val gestureSwipeDown: GestureAction = GestureAction.OPEN_SEARCH,
     val gestureDoubleTap: GestureAction = GestureAction.LOCK_SCREEN,
@@ -79,6 +83,7 @@ class SlatePreferences @Inject constructor(
         val WALLPAPER_DIM = floatPreferencesKey("wallpaper_dim")
         val DOCK_KEYS = stringPreferencesKey("dock_keys")
         val FAVORITE_KEYS = stringPreferencesKey("favorite_keys")
+        val COVER_FOLDERS = stringPreferencesKey("cover_folders")
         val GESTURE_SWIPE_UP = stringPreferencesKey("gesture_swipe_up")
         val GESTURE_SWIPE_DOWN = stringPreferencesKey("gesture_swipe_down")
         val GESTURE_DOUBLE_TAP = stringPreferencesKey("gesture_double_tap")
@@ -112,6 +117,7 @@ class SlatePreferences @Inject constructor(
             ),
             dockAppKeys = decodeList(prefs[Keys.DOCK_KEYS]),
             favoriteAppKeys = decodeList(prefs[Keys.FAVORITE_KEYS]),
+            coverFolders = decodeCoverFolders(prefs[Keys.COVER_FOLDERS]),
             gestureSwipeUp = enumOrDefault(prefs[Keys.GESTURE_SWIPE_UP], GestureAction.OPEN_DRAWER),
             gestureSwipeDown = enumOrDefault(prefs[Keys.GESTURE_SWIPE_DOWN], GestureAction.OPEN_SEARCH),
             gestureDoubleTap = enumOrDefault(prefs[Keys.GESTURE_DOUBLE_TAP], GestureAction.LOCK_SCREEN),
@@ -193,6 +199,12 @@ class SlatePreferences @Inject constructor(
         context.slateDataStore.edit { it[Keys.FAVORITE_KEYS] = keys.distinct().take(12).joinToString("|") }
     }
 
+    suspend fun setCoverFolders(folders: List<CoverFolder>) {
+        context.slateDataStore.edit {
+            it[Keys.COVER_FOLDERS] = Json.encodeToString(folders)
+        }
+    }
+
     suspend fun setGestureAction(
         swipeUp: GestureAction? = null,
         swipeDown: GestureAction? = null,
@@ -212,6 +224,11 @@ class SlatePreferences @Inject constructor(
     private fun decodeList(raw: String?): List<String> {
         if (raw.isNullOrBlank()) return emptyList()
         return raw.split("|").filter { it.isNotBlank() }
+    }
+
+    private fun decodeCoverFolders(raw: String?): List<CoverFolder> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { Json.decodeFromString<List<CoverFolder>>(raw) }.getOrDefault(emptyList())
     }
 
     private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, default: T): T {

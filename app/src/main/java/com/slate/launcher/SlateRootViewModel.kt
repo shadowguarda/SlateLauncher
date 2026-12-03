@@ -150,6 +150,14 @@ class SlateRootViewModel @Inject constructor(
         viewModelScope.launch { appRepository.setAppHidden(app.componentKey, hidden) }
     }
 
+    fun renameApp(app: AppItem, customLabel: String?) {
+        viewModelScope.launch { appRepository.setCustomLabel(app.componentKey, customLabel) }
+    }
+
+    fun changeAppCategory(app: AppItem, categoryName: String?) {
+        viewModelScope.launch { appRepository.setCustomCategory(app.componentKey, categoryName) }
+    }
+
     suspend fun exportBackupJson(): String = backupRepository.exportBackupJson()
 
     fun importBackupJson(raw: String) {
